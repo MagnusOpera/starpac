@@ -7,7 +7,7 @@ Starpac is the shared home of two independent desired-state database delivery to
 
 The tools share stable infrastructure but keep separate CLIs, project files, package formats, and engines. Starpac uses one repository version and publishes binary artifacts only for tools affected by a release. There is deliberately no generic database-engine abstraction.
 
-Documentation: <https://magnusopera.github.io/starpac/>
+Documentation: <https://starpac.magnusopera.io/>
 
 ## Build and test
 

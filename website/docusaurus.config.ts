@@ -3,7 +3,7 @@ import type {Config} from '@docusaurus/types';
 import type * as Preset from '@docusaurus/preset-classic';
 import releasedVersions from './versions.json';
 
-const baseUrl = '/starpac/';
+const baseUrl = '/';
 const latestReleasedVersion = releasedVersions[0];
 const latestReleasedVersionOptions = latestReleasedVersion
   ? {[latestReleasedVersion]: {banner: 'none' as const}}
@@ -18,7 +18,7 @@ const config: Config = {
     v4: true,
   },
 
-  url: 'https://magnusopera.github.io',
+  url: 'https://starpac.magnusopera.io',
   baseUrl,
   organizationName: 'MagnusOpera',
   projectName: 'starpac',

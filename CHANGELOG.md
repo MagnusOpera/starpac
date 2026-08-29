@@ -6,6 +6,10 @@ Global Starpac versioning begins at `0.6.0`. Earlier entries retain their produc
 
 ## [Unreleased]
 
+### Starpac
+
+- Fixed documentation assets and links for hosting the website at `starpac.magnusopera.io`.
+
 ## [0.8.1]
 
 

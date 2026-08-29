@@ -5,7 +5,7 @@ the spirit of `sqlpackage` and `pgpac`.
 It compiles SQLite SQL into a portable package, compares that model with a live
 D1 database, and applies the resulting plan through the Cloudflare API.
 
-Documentation website: <https://magnusopera.github.io/starpac/d1pac/>
+Documentation website: <https://starpac.magnusopera.io/docs/d1pac/>
 
 ## Commands
 

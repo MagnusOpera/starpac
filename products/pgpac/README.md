@@ -2,7 +2,7 @@
 
 `pgpac` is a Go-first PostgreSQL schema packaging tool in the spirit of `sqlpackage`, but designed around a standalone CLI and an XML project file.
 
-Documentation website: <https://magnusopera.github.io/starpac/pgpac/>
+Documentation website: <https://starpac.magnusopera.io/docs/pgpac/>
 
 ## Commands
 
