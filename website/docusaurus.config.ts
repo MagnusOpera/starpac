@@ -10,7 +10,7 @@ const latestReleasedVersionOptions = latestReleasedVersion
   : {};
 
 const config: Config = {
-  title: '*pac',
+  title: 'starpac',
   tagline: 'Desired-state database delivery for PostgreSQL and Cloudflare D1.',
   favicon: 'img/logo.svg',
 
@@ -62,9 +62,9 @@ const config: Config = {
       respectPrefersColorScheme: true,
     },
     navbar: {
-      title: '*pac',
+      title: 'starpac',
       logo: {
-        alt: '*pac logo',
+        alt: 'starpac logo',
         src: 'img/logo.svg',
       },
       items: [

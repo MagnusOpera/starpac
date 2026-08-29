@@ -45,7 +45,7 @@ export default function Home() {
   return (
     <Layout
       title="Desired-state delivery for PostgreSQL and D1"
-      description="*pac (pronounced Starpac) is a family of desired-state database tools: pgpac for PostgreSQL and d1pac for Cloudflare D1."
+      description="starpac is a family of desired-state database tools: pgpac for PostgreSQL and d1pac for Cloudflare D1."
     >
       <main className={styles.page}>
         <section className={styles.hero}>
@@ -53,14 +53,14 @@ export default function Home() {
             <div className={styles.heroCopy}>
               <div className={styles.eyebrow}>
                 <span className={styles.statusDot} />
-                The *pac tool family
+                The starpac tool family
               </div>
               <Heading as="h1" className={styles.heroTitle}>
                 Define the state.
                 <span>Ship the difference.</span>
               </Heading>
               <p className={styles.heroLead}>
-                *pac (pronounced “Starpac”) is a family of focused desired-state database tools: pgpac for
+                starpac is a family of focused desired-state database tools: pgpac for
                 PostgreSQL and d1pac for Cloudflare D1.
               </p>
               <div className={styles.actions}>
@@ -76,7 +76,7 @@ export default function Home() {
               </p>
             </div>
 
-            <div className={styles.productVisual} aria-label="*pac desired-state workflow example">
+            <div className={styles.productVisual} aria-label="starpac desired-state workflow example">
               <div className={styles.visualGlow} />
               <div className={styles.sourceCard}>
                 <div className={styles.cardBar}>
@@ -96,7 +96,7 @@ export default function Home() {
 
               <div className={styles.compileRail}>
                 <div className={styles.railLine} />
-                <div className={styles.railBadge}>*pac plan</div>
+                <div className={styles.railBadge}>starpac plan</div>
                 <div className={styles.railArrow}>↓</div>
               </div>
 
@@ -132,7 +132,7 @@ export default function Home() {
         <section className={styles.processSection}>
           <div className="container">
             <div className={styles.sectionHeading}>
-              <p className={styles.kicker}>The *pac loop</p>
+              <p className={styles.kicker}>The starpac loop</p>
               <Heading as="h2">From desired state to database update.</Heading>
             </div>
             <div className={styles.workflow}>

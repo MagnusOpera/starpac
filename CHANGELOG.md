@@ -8,6 +8,7 @@ Global Starpac versioning begins at `0.6.0`. Earlier entries retain their produc
 
 ### Starpac
 
+- Replaced the `*pac` website wordplay with the `starpac` name.
 - Fixed documentation assets and links for hosting the website at `starpac.magnusopera.io`.
 
 ## [0.8.1]
