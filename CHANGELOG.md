@@ -6,6 +6,9 @@ Global Starpac versioning begins at `0.6.0`. Earlier entries retain their produc
 
 ## [Unreleased]
 
+## [0.9.0]
+
+
 ### Starpac
 
 - Updated the minimum Go version for building both tools to 1.27.5.
@@ -24,6 +27,7 @@ Global Starpac versioning begins at `0.6.0`. Earlier entries retain their produc
 - Fixed builds for foreign keys that reference a table without listing its primary key columns.
 - Reject incomplete table metadata before planning changes.
 
+**Full Changelog**: https://github.com/MagnusOpera/starpac/compare/v0.8.1...v0.9.0
 ## [0.8.1]
 
 

@@ -1,15 +1,33 @@
 {
-  "version": "0.8.1",
-  "previous": "v0.8.0",
-  "commit": "8a3cfabb1a1f5dbbb3e9f10fb6796370ebc7db82",
+  "version": "0.9.0",
+  "previous": "v0.8.1",
+  "commit": "b0f561215b2329dbcfeef27f4b98ee2d9c040941",
   "artifacts": [
+    "pgpac",
     "d1pac"
   ],
   "reasons": {
+    "pgpac": [
+      "cmd/pgpac/main.go",
+      "go.mod",
+      "internal/postgres/apply/apply.go",
+      "internal/postgres/apply/apply_test.go",
+      "internal/postgres/diff/benchmark_test.go",
+      "internal/postgres/diff/plan.go",
+      "internal/postgres/diff/plan_test.go",
+      "internal/postgres/introspect/introspect.go",
+      "internal/postgres/introspect/introspect_test.go"
+    ],
     "d1pac": [
-      "internal/d1/apply/apply_test.go",
+      "go.mod",
+      "internal/d1/apply/apply.go",
+      "internal/d1/cloudflare/client.go",
+      "internal/d1/cloudflare/client_test.go",
+      "internal/d1/diff/benchmark_test.go",
       "internal/d1/diff/plan.go",
-      "internal/d1/diff/plan_test.go"
+      "internal/d1/diff/plan_test.go",
+      "internal/d1/introspect/introspect.go",
+      "internal/d1/introspect/introspect_test.go"
     ]
   }
 }
