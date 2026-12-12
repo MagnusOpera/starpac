@@ -6,6 +6,10 @@ Global Starpac versioning begins at `0.6.0`. Earlier entries retain their produc
 
 ## [Unreleased]
 
+### Starpac
+
+- Restored automated Apple Silicon release builds using the macOS 15 runner.
+
 ## [0.9.0]
 
 

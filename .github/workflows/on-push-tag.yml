@@ -27,7 +27,7 @@ jobs:
           version="$(./.github/scripts/parse-release-tag.sh "$RELEASE_TAG")"
           test "$(jq -r .version .starpac/release.json)" = "$version"
           test "$(jq -r .commit .starpac/release.json)" = "$(git rev-parse HEAD^)"
-          matrix="$(jq -c '{include: [.artifacts[] as $tool | {tool: $tool, runner: "ubuntu-latest", label: "linux-x64"}, {tool: $tool, runner: "ubuntu-24.04-arm", label: "linux-arm64"}, {tool: $tool, runner: "macos-14", label: "darwin-arm64"}]}' .starpac/release.json)"
+          matrix="$(jq -c '{include: [.artifacts[] as $tool | {tool: $tool, runner: "ubuntu-latest", label: "linux-x64"}, {tool: $tool, runner: "ubuntu-24.04-arm", label: "linux-arm64"}, {tool: $tool, runner: "macos-15", label: "darwin-arm64"}]}' .starpac/release.json)"
           count="$(jq '.artifacts | length' .starpac/release.json)"
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
