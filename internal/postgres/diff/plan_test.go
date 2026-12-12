@@ -507,3 +507,14 @@ func writablePostgresProject() *projectxml.Project {
 		Plan: projectxml.PlanConfig{AllowCreate: true, AllowAlter: true},
 	}}
 }
+
+func TestRefreshIdenticalChildWhenParentTypeChanges(t *testing.T) {
+	child := model.TableDef{Schema: "app", Name: "children", SQL: "CREATE TABLE app.children (parent_id bigint, CONSTRAINT child_fk FOREIGN KEY (parent_id) REFERENCES app.parents(id))"}
+	schema := func(typ string) *model.SchemaModel {
+		return &model.SchemaModel{Tables: []model.TableDef{child, {Schema: "app", Name: "parents", SQL: "CREATE TABLE app.parents (id " + typ + " PRIMARY KEY)"}}}
+	}
+	ops := BuildPlan(writablePostgresProject(), schema("bigint"), schema("integer"), Options{}).Operations
+	if len(ops) != 3 || ops[0].Kind != "alter-table-drop-constraint" || ops[2].Kind != "alter-table-add-constraint" {
+		t.Fatalf("unexpected operations %#v", ops)
+	}
+}

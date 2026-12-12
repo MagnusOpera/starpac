@@ -29,7 +29,7 @@ func Execute(ctx context.Context, executor Executor, project *projectxml.Project
 	); err != nil {
 		return err
 	}
-	statements := make([]string, 0, len(plan.Operations)+1)
+	statements := make([]string, 1, len(plan.Operations)+1)
 	for _, operation := range plan.Operations {
 		sql := strings.TrimSpace(operation.SQL)
 		if sql == "" || strings.HasPrefix(sql, "--") {
@@ -37,10 +37,10 @@ func Execute(ctx context.Context, executor Executor, project *projectxml.Project
 		}
 		statements = append(statements, sql)
 	}
-	if len(statements) == 0 {
+	if len(statements) == 1 {
 		return nil
 	}
-	statements = append([]string{"PRAGMA defer_foreign_keys = ON"}, statements...)
+	statements[0] = "PRAGMA defer_foreign_keys = ON"
 	if project.Target.Apply.UseTransaction {
 		if err := executor.Batch(ctx, statements); err != nil {
 			return fmt.Errorf("apply transaction: %w", err)

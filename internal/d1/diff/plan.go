@@ -61,6 +61,7 @@ func diffTables(
 ) (map[string]bool, map[string]bool) {
 	desiredByName := tablesByName(desired.Tables)
 	actualByName := tablesByName(actual.Tables)
+	var lookup *rebuildLookup
 	rebuilt := map[string]bool{}
 	rebuiltTriggers := map[string]bool{}
 	for name, desiredTable := range desiredByName {
@@ -95,11 +96,20 @@ func diffTables(
 			continue
 		}
 		rebuilt[name] = true
-		referencingTables := referencingRetainedTableNames(desired.Tables, actual.Tables, name)
-		rebuild, dependentTriggers := rebuildTableOperation(desiredTable, actualTable, desired, actual)
+		if lookup == nil {
+			lookup = &rebuildLookup{
+				desiredTables: desiredByName,
+				actualTables:  actualByName,
+				references:    retainedReferences(desiredByName, actual.Tables),
+				triggers:      triggersByName(desired.Triggers),
+			}
+		}
+		referencingTables := lookup.references[name]
+		var rebuild Operation
+		var dependentTriggers []string
 		if len(referencingTables) > 0 && project.Target.Apply.UseTransaction {
 			var reason string
-			rebuild, dependentTriggers, reason = rebuildReferencedTableOperation(
+			rebuild, dependentTriggers, reason = lookup.rebuildReferencedTableOperation(
 				desiredTable,
 				actualTable,
 				referencingTables,
@@ -111,6 +121,8 @@ func diffTables(
 				*operations = append(*operations, blocked(rebuild, reason))
 				continue
 			}
+		} else {
+			rebuild, dependentTriggers = lookup.rebuildTableOperation(desiredTable, actualTable, desired, actual)
 		}
 		for _, triggerName := range dependentTriggers {
 			rebuiltTriggers[triggerName] = true
@@ -148,7 +160,14 @@ func diffTables(
 	return rebuilt, rebuiltTriggers
 }
 
-func rebuildReferencedTableOperation(
+// Shared by all rebuilds in a single plan.
+type rebuildLookup struct {
+	desiredTables, actualTables map[string]model.TableDef
+	references                  map[string][]string
+	triggers                    map[string]model.TriggerDef
+}
+
+func (lookup *rebuildLookup) rebuildReferencedTableOperation(
 	desired model.TableDef,
 	actual model.TableDef,
 	referencingTables []string,
@@ -156,20 +175,14 @@ func rebuildReferencedTableOperation(
 	actualSchema *model.SchemaModel,
 	strict bool,
 ) (Operation, []string, string) {
-	desiredTables := tablesByName(desiredSchema.Tables)
-	actualTables := tablesByName(actualSchema.Tables)
 	for _, tableName := range referencingTables {
-		desiredReferencingTable := desiredTables[tableName]
-		actualReferencingTable := actualTables[tableName]
+		desiredReferencingTable := lookup.desiredTables[tableName]
+		actualReferencingTable := lookup.actualTables[tableName]
 		if !tableEqual(desiredReferencingTable, actualReferencingTable, strict) {
 			return operation("rebuild-table", "table", desired.Name, "migration", ""), nil,
 				fmt.Sprintf("transactional rebuild cannot also reconcile changes to referencing table %q", tableName)
 		}
-		dependents := referencingRetainedTableNames(
-			desiredSchema.Tables,
-			actualSchema.Tables,
-			tableName,
-		)
+		dependents := lookup.references[tableName]
 		for _, dependent := range dependents {
 			if dependent != desired.Name {
 				return operation("rebuild-table", "table", desired.Name, "migration", ""), nil,
@@ -182,7 +195,7 @@ func rebuildReferencedTableOperation(
 	for _, tableName := range referencingTables {
 		rebuiltNames[tableName] = true
 	}
-	desiredTriggers := triggersByName(desiredSchema.Triggers)
+	desiredTriggers := lookup.triggers
 	dependentTriggers := make([]string, 0)
 	for _, trigger := range actualSchema.Triggers {
 		if rebuiltNames[trigger.TableName] {
@@ -227,8 +240,8 @@ func rebuildReferencedTableOperation(
 	statements = appendCopyColumns(statements, desired, actual, desired.Name, oldParentName)
 
 	for _, tableName := range referencingTables {
-		desiredChild := desiredTables[tableName]
-		actualChild := actualTables[tableName]
+		desiredChild := lookup.desiredTables[tableName]
+		actualChild := lookup.actualTables[tableName]
 		oldChildName := "__d1pac_" + tableName + "_old"
 		statements = append(statements,
 			"ALTER TABLE "+model.QuoteIdentifier(tableName)+" RENAME TO "+model.QuoteIdentifier(oldChildName)+";",
@@ -330,7 +343,7 @@ func diffIndexes(
 			appendCreate(project, operations, operation("create-index", "index", name, "safe", ensureSemicolon(desiredIndex.SQL)))
 			continue
 		}
-		if model.NormalizeDDL(desiredIndex.SQL) != model.NormalizeDDL(actualIndex.SQL) {
+		if !ddlEqual(desiredIndex.SQL, actualIndex.SQL) {
 			appendAlter(project, operations, operation(
 				"replace-index",
 				"index",
@@ -372,7 +385,7 @@ func diffViews(
 			appendCreate(project, operations, operation("create-view", "view", name, "safe", ensureSemicolon(desiredView.SQL)))
 			continue
 		}
-		if model.NormalizeDDL(desiredView.SQL) != model.NormalizeDDL(actualView.SQL) {
+		if !ddlEqual(desiredView.SQL, actualView.SQL) {
 			appendAlter(project, operations, operation(
 				"replace-view",
 				"view",
@@ -419,7 +432,7 @@ func diffTriggers(
 			appendCreate(project, operations, operation("create-trigger", "trigger", name, "safe", ensureSemicolon(desiredTrigger.SQL)))
 			continue
 		}
-		if model.NormalizeDDL(desiredTrigger.SQL) != model.NormalizeDDL(actualTrigger.SQL) {
+		if !ddlEqual(desiredTrigger.SQL, actualTrigger.SQL) {
 			appendAlter(project, operations, operation(
 				"replace-trigger",
 				"trigger",
@@ -453,13 +466,16 @@ func tableEqual(desired, actual model.TableDef, strict bool) bool {
 	if strict {
 		return columnsEqual(desired.Columns, actual.Columns) &&
 			foreignKeysEqual(desired.ForeignKeys, actual.ForeignKeys) &&
-			model.NormalizeDDL(desired.SQL) == model.NormalizeDDL(actual.SQL)
+			ddlEqual(desired.SQL, actual.SQL)
 	}
 	if !columnsEqualByName(desired.Columns, actual.Columns) {
 		return false
 	}
 	if !foreignKeysEqualByDefinition(desired.ForeignKeys, actual.ForeignKeys) {
 		return false
+	}
+	if desired.SQL == actual.SQL {
+		return true
 	}
 	return stringSlicesEqual(model.TableConstraints(desired.SQL), model.TableConstraints(actual.SQL)) &&
 		model.TableOptions(desired.SQL) == model.TableOptions(actual.SQL)
@@ -574,7 +590,7 @@ func nonTrailingColumnAdditions(desired, actual model.TableDef) ([]string, bool)
 		if !columnEqual(desiredColumn, actualColumn) {
 			return nil, false
 		}
-		if model.NormalizeDDL(desiredColumn.Definition) != model.NormalizeDDL(actualColumn.Definition) {
+		if !ddlEqual(desiredColumn.Definition, actualColumn.Definition) {
 			return nil, false
 		}
 		desiredIndex++
@@ -605,7 +621,7 @@ func quotedNames(names []string) string {
 	return strings.Join(quoted, ", ")
 }
 
-func rebuildTableOperation(desired, actual model.TableDef, desiredSchema, actualSchema *model.SchemaModel) (Operation, []string) {
+func (lookup *rebuildLookup) rebuildTableOperation(desired, actual model.TableDef, desiredSchema, actualSchema *model.SchemaModel) (Operation, []string) {
 	temporaryName := "__d1pac_" + desired.Name + "_new"
 	createSQL, ok := model.ReplaceCreateTableName(desired.SQL, temporaryName)
 	if !ok {
@@ -627,14 +643,13 @@ func rebuildTableOperation(desired, actual model.TableDef, desiredSchema, actual
 			commonColumns = append(commonColumns, model.QuoteIdentifier(column.Name))
 		}
 	}
-	desiredTriggers := triggersByName(desiredSchema.Triggers)
-	desiredTables := tablesByName(desiredSchema.Tables)
+	desiredTriggers := lookup.triggers
 	dependentTriggers := make([]string, 0)
 	for _, trigger := range actualSchema.Triggers {
 		if trigger.TableName == desired.Name || !referencesIdentifier(trigger.SQL, desired.Name) {
 			continue
 		}
-		if _, retained := desiredTables[trigger.TableName]; !retained {
+		if _, retained := lookup.desiredTables[trigger.TableName]; !retained {
 			continue
 		}
 		dependentTriggers = append(dependentTriggers, trigger.Name)
@@ -711,10 +726,20 @@ func columnsEqualByName(left, right []model.ColumnDef) bool {
 	if len(left) != len(right) {
 		return false
 	}
-	rightByName := columnsByName(right)
-	for _, leftColumn := range left {
-		rightColumn, exists := rightByName[leftColumn.Name]
-		if !exists || !columnEqualIgnoringPosition(leftColumn, rightColumn) ||
+	var rightByName map[string]model.ColumnDef
+	for i, leftColumn := range left {
+		rightColumn := right[i]
+		if rightColumn.Name != leftColumn.Name {
+			if rightByName == nil {
+				rightByName = columnsByName(right)
+			}
+			var exists bool
+			rightColumn, exists = rightByName[leftColumn.Name]
+			if !exists {
+				return false
+			}
+		}
+		if !columnEqualIgnoringPosition(leftColumn, rightColumn) ||
 			!columnDefinitionsEqual(leftColumn, rightColumn) {
 			return false
 		}
@@ -745,7 +770,11 @@ func columnEqualIgnoringPosition(left, right model.ColumnDef) bool {
 }
 
 func columnDefinitionsEqual(left, right model.ColumnDef) bool {
-	return model.NormalizeDDL(left.Definition) == model.NormalizeDDL(right.Definition)
+	return ddlEqual(left.Definition, right.Definition)
+}
+
+func ddlEqual(left, right string) bool {
+	return left == right || model.NormalizeDDL(left) == model.NormalizeDDL(right)
 }
 
 func normalizeOptionalSQL(value *string) string {
@@ -815,29 +844,27 @@ func foreignKeyDefinitionEqual(left, right model.ForeignKeyDef) bool {
 		left.Match == right.Match
 }
 
-func referencingRetainedTableNames(
-	desiredTables []model.TableDef,
-	actualTables []model.TableDef,
-	targetName string,
-) []string {
-	desiredByName := tablesByName(desiredTables)
-	referencingTables := make([]string, 0)
-	for _, table := range actualTables {
-		if table.Name == targetName {
+func retainedReferences(desired map[string]model.TableDef, actual []model.TableDef) map[string][]string {
+	references := make(map[string][]string)
+	for _, table := range actual {
+		if _, retained := desired[table.Name]; !retained {
 			continue
 		}
-		if _, retained := desiredByName[table.Name]; !retained {
-			continue
-		}
-		for _, foreignKey := range table.ForeignKeys {
-			if foreignKey.Table == targetName {
-				referencingTables = append(referencingTables, table.Name)
-				break
+		for _, fk := range table.ForeignKeys {
+			if fk.Table == table.Name {
+				continue
+			}
+			// Composite keys can contribute several rows for one child.
+			children := references[fk.Table]
+			if len(children) == 0 || children[len(children)-1] != table.Name {
+				references[fk.Table] = append(children, table.Name)
 			}
 		}
 	}
-	sort.Strings(referencingTables)
-	return referencingTables
+	for _, children := range references {
+		sort.Strings(children)
+	}
+	return references
 }
 
 func stringSlicesEqual(left, right []string) bool {

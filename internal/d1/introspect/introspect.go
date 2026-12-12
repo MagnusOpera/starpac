@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -13,6 +14,7 @@ import (
 
 type RemoteQueryer interface {
 	Query(context.Context, string) ([]map[string]any, error)
+	QueryBatch(context.Context, []string) ([][]map[string]any, error)
 }
 
 type IgnoreFunc func(objectType, name string) bool
@@ -76,9 +78,26 @@ ORDER BY type, name`)
 		}
 		addObject(schema, objectType, name, stringValue(row["tbl_name"]), stringValue(row["sql"]))
 	}
-	for tableIndex := range schema.Tables {
-		if err := loadRemoteTableDetails(ctx, queryer, &schema.Tables[tableIndex]); err != nil {
-			return nil, err
+	// Keep each pair together and bound the size of the combined response.
+	const tablesPerBatch = 16
+	for tables := range slices.Chunk(schema.Tables, tablesPerBatch) {
+		queries := make([]string, 0, 2*len(tables))
+		for _, table := range tables {
+			name := model.QuoteIdentifier(table.Name)
+			queries = append(queries, "PRAGMA table_xinfo("+name+")", "PRAGMA foreign_key_list("+name+")")
+		}
+		results, err := queryer.QueryBatch(ctx, queries)
+		if err != nil {
+			return nil, fmt.Errorf("inspect tables starting at %q: %w", tables[0].Name, err)
+		}
+		if len(results) != len(queries) {
+			return nil, fmt.Errorf("received %d results for %d table queries", len(results), len(queries))
+		}
+		for i := range tables {
+			if len(results[2*i]) == 0 {
+				return nil, fmt.Errorf("no columns returned for table %q", tables[i].Name)
+			}
+			loadRemoteTableDetails(&tables[i], results[2*i], results[2*i+1])
 		}
 	}
 	model.Sort(schema)
@@ -143,7 +162,7 @@ func loadLocalTableDetails(ctx context.Context, database *sql.DB, table *model.T
 		column.Definition = definitions[column.Name]
 		table.Columns = append(table.Columns, column)
 	}
-	if err := columnRows.Close(); err != nil {
+	if err := columnRows.Err(); err != nil {
 		return err
 	}
 	foreignKeyRows, err := database.QueryContext(ctx, "PRAGMA foreign_key_list("+model.QuoteIdentifier(table.Name)+")")
@@ -153,29 +172,28 @@ func loadLocalTableDetails(ctx context.Context, database *sql.DB, table *model.T
 	defer foreignKeyRows.Close()
 	for foreignKeyRows.Next() {
 		var foreignKey model.ForeignKeyDef
+		var target sql.NullString
 		if err := foreignKeyRows.Scan(
 			&foreignKey.ID,
 			&foreignKey.Sequence,
 			&foreignKey.Table,
 			&foreignKey.From,
-			&foreignKey.To,
+			&target,
 			&foreignKey.OnUpdate,
 			&foreignKey.OnDelete,
 			&foreignKey.Match,
 		); err != nil {
 			return err
 		}
+		// REFERENCES parent without a column list uses the primary key.
+		foreignKey.To = target.String
 		table.ForeignKeys = append(table.ForeignKeys, foreignKey)
 	}
 	return foreignKeyRows.Err()
 }
 
-func loadRemoteTableDetails(ctx context.Context, queryer RemoteQueryer, table *model.TableDef) error {
+func loadRemoteTableDetails(table *model.TableDef, columnRows, foreignKeyRows []map[string]any) {
 	definitions := model.ColumnDefinitions(table.SQL)
-	columnRows, err := queryer.Query(ctx, "PRAGMA table_xinfo("+model.QuoteIdentifier(table.Name)+")")
-	if err != nil {
-		return fmt.Errorf("inspect columns for %s: %w", table.Name, err)
-	}
 	for _, row := range columnRows {
 		column := model.ColumnDef{
 			Position:   intValue(row["cid"]),
@@ -192,10 +210,6 @@ func loadRemoteTableDetails(ctx context.Context, queryer RemoteQueryer, table *m
 		column.Definition = definitions[column.Name]
 		table.Columns = append(table.Columns, column)
 	}
-	foreignKeyRows, err := queryer.Query(ctx, "PRAGMA foreign_key_list("+model.QuoteIdentifier(table.Name)+")")
-	if err != nil {
-		return fmt.Errorf("inspect foreign keys for %s: %w", table.Name, err)
-	}
 	for _, row := range foreignKeyRows {
 		table.ForeignKeys = append(table.ForeignKeys, model.ForeignKeyDef{
 			ID:       intValue(row["id"]),
@@ -208,7 +222,6 @@ func loadRemoteTableDetails(ctx context.Context, queryer RemoteQueryer, table *m
 			Match:    stringValue(row["match"]),
 		})
 	}
-	return nil
 }
 
 func stringValue(value any) string {

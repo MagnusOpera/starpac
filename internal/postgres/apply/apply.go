@@ -18,7 +18,7 @@ type Options struct {
 	Force     bool
 }
 
-func Execute(ctx context.Context, connectionString string, project *projectxml.Project, plan diff.Plan, options Options) error {
+func Execute(ctx context.Context, conn *pgx.Conn, project *projectxml.Project, plan diff.Plan, options Options) error {
 	if err := safety.ValidateDestructivePlan(
 		plan.Summary.Destructive,
 		project.Target.Plan.AllowDrop,
@@ -28,11 +28,9 @@ func Execute(ctx context.Context, connectionString string, project *projectxml.P
 		return err
 	}
 
-	conn, err := pgx.Connect(ctx, connectionString)
-	if err != nil {
-		return err
+	if len(plan.Operations) == 0 {
+		return nil
 	}
-	defer conn.Close(ctx)
 
 	runInTx := func(tx pgx.Tx) error {
 		if project.Target.Apply.LockTimeout != "" {

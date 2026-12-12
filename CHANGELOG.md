@@ -8,8 +8,21 @@ Global Starpac versioning begins at `0.6.0`. Earlier entries retain their produc
 
 ### Starpac
 
+- Updated the minimum Go version for building both tools to 1.27.5.
 - Replaced the `*pac` website wordplay with the `starpac` name.
 - Fixed documentation assets and links for hosting the website at `starpac.magnusopera.io`.
+
+### pgpac
+
+- Sped up planning and apply by reusing parsed table definitions, batching catalog reads, and sharing one PostgreSQL connection.
+- Fixed unnecessary table recreation plans on PostgreSQL 18 for tables with NOT NULL columns.
+- Fixed false differences for enum labels containing punctuation, domain defaults, and indexes owned by constraints.
+
+### d1pac
+
+- Sped up table comparisons and rebuild planning, and batched remote schema reads for plan and apply.
+- Fixed builds for foreign keys that reference a table without listing its primary key columns.
+- Reject incomplete table metadata before planning changes.
 
 ## [0.8.1]
 

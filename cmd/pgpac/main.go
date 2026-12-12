@@ -8,6 +8,8 @@ import (
 	"io"
 	"os"
 
+	"github.com/jackc/pgx/v5"
+
 	sharedcli "github.com/MagnusOpera/starpac/internal/pac/cli"
 	"github.com/MagnusOpera/starpac/internal/postgres/apply"
 	"github.com/MagnusOpera/starpac/internal/postgres/diff"
@@ -112,12 +114,15 @@ func runPlan(ctx context.Context, args []string) error {
 		return err
 	}
 
+	conn, err := pgx.Connect(ctx, *connectionString)
+	if err != nil {
+		return err
+	}
+	defer conn.Close(ctx)
 	actual, err := introspect.LoadActualModel(
-		ctx,
-		*connectionString,
+		ctx, conn,
 		pkg.Project.Target.OwnedSchemaNames(),
 		pkg.Project.Target.ExtensionNames(),
-		pkg.Project.PostgresVersion,
 	)
 	if err != nil {
 		return err
@@ -145,19 +150,22 @@ func runApply(ctx context.Context, args []string) error {
 		return err
 	}
 
+	conn, err := pgx.Connect(ctx, *connectionString)
+	if err != nil {
+		return err
+	}
+	defer conn.Close(ctx)
 	actual, err := introspect.LoadActualModel(
-		ctx,
-		*connectionString,
+		ctx, conn,
 		pkg.Project.Target.OwnedSchemaNames(),
 		pkg.Project.Target.ExtensionNames(),
-		pkg.Project.PostgresVersion,
 	)
 	if err != nil {
 		return err
 	}
 
 	plan := diff.BuildPlan(pkg.Project, pkg.Model, actual, diff.Options{AllowDrop: *allowDrop || *force})
-	if err := apply.Execute(ctx, *connectionString, pkg.Project, plan, apply.Options{AllowDrop: *allowDrop, Force: *force}); err != nil {
+	if err := apply.Execute(ctx, conn, pkg.Project, plan, apply.Options{AllowDrop: *allowDrop, Force: *force}); err != nil {
 		return err
 	}
 

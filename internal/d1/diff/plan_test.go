@@ -442,3 +442,14 @@ func assertHasKind(t *testing.T, plan Plan, kind string) {
 	}
 	t.Fatalf("plan does not contain %s: %#v", kind, plan.Operations)
 }
+
+func TestRetainedReferences(t *testing.T) {
+	child := func(name string) model.TableDef {
+		return model.TableDef{Name: name, ForeignKeys: []model.ForeignKeyDef{{Table: "parent"}, {Table: "parent", Sequence: 1}}}
+	}
+	tables := []model.TableDef{child("z"), child("parent"), child("a"), child("removed")}
+	refs := retainedReferences(tablesByName(tables[:3]), tables)
+	if strings.Join(refs["parent"], ",") != "a,z" {
+		t.Fatalf("unexpected children %v", refs)
+	}
+}

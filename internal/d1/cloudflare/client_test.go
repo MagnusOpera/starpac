@@ -3,6 +3,7 @@ package cloudflare
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -128,5 +129,40 @@ func TestQueryReportsCloudflareError(t *testing.T) {
 	_, err = client.Query(context.Background(), "broken")
 	if err == nil || !strings.Contains(err.Error(), "7500: bad query") {
 		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+func TestQueryBatchPreservesResultOrderAndChecksFailures(t *testing.T) {
+	for _, success := range []bool{true, false} {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			fmt.Fprintf(w, `{"success":true,"result":[{"success":true,"results":[{"name":"id"}]},{"success":%t,"results":[]}]}`, success)
+		}))
+		defer server.Close()
+		client, err := New(Config{AccountID: "account", Database: testDatabaseID, APIToken: "secret", BaseURL: server.URL})
+		if err != nil {
+			t.Fatal(err)
+		}
+		sets, err := client.QueryBatch(t.Context(), []string{"PRAGMA table_xinfo(t)", "PRAGMA foreign_key_list(t)"})
+		if !success {
+			if err == nil || sets != nil {
+				t.Fatal("accepted partial failure")
+			}
+		} else if err != nil || len(sets) != 2 || len(sets[0]) != 1 || sets[0][0]["name"] != "id" || len(sets[1]) != 0 {
+			t.Fatalf("results %v, error %v", sets, err)
+		}
+	}
+}
+
+func TestQueryBatchRejectsMissingResults(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"success":true,"result":[{"success":true}]}`))
+	}))
+	defer server.Close()
+	client, err := New(Config{AccountID: "account", Database: testDatabaseID, APIToken: "secret", BaseURL: server.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := client.QueryBatch(t.Context(), []string{"PRAGMA foreign_key_list(t)"}); err == nil {
+		t.Fatal("missing result set accepted as empty")
 	}
 }

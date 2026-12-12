@@ -115,19 +115,46 @@ func (client *Client) Query(ctx context.Context, sql string) ([]map[string]any, 
 }
 
 func (client *Client) Batch(ctx context.Context, statements []string) error {
+	_, err := client.batch(ctx, statements)
+	return err
+}
+
+// QueryBatch returns one result set per statement in request order.
+func (client *Client) QueryBatch(ctx context.Context, statements []string) ([][]map[string]any, error) {
+	results, err := client.batch(ctx, statements)
+	if err != nil {
+		return nil, err
+	}
+	if len(results) != len(statements) {
+		return nil, fmt.Errorf("Cloudflare D1 returned %d results for %d queries", len(results), len(statements))
+	}
+	rows := make([][]map[string]any, len(results))
+	for i, result := range results {
+		if result.Results == nil {
+			return nil, fmt.Errorf("Cloudflare D1 batch query %d missing result set", i+1)
+		}
+		rows[i] = result.Results
+	}
+	return rows, nil
+}
+
+func (client *Client) batch(ctx context.Context, statements []string) ([]queryResult, error) {
 	if len(statements) == 0 {
-		return nil
+		return nil, nil
 	}
 	databaseID, err := client.databaseID(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	batch := make([]map[string]string, 0, len(statements))
+	type statementSQL struct {
+		SQL string `json:"sql"`
+	}
+	batch := make([]statementSQL, 0, len(statements))
 	for _, statement := range statements {
 		if strings.TrimSpace(statement) == "" {
 			continue
 		}
-		batch = append(batch, map[string]string{"sql": statement})
+		batch = append(batch, statementSQL{SQL: statement})
 	}
 	var results []queryResult
 	if err := client.request(
@@ -137,17 +164,17 @@ func (client *Client) Batch(ctx context.Context, statements []string) error {
 		map[string]any{"batch": batch},
 		&results,
 	); err != nil {
-		return err
+		return nil, err
 	}
 	if len(results) == 0 {
-		return fmt.Errorf("Cloudflare D1 batch returned no results")
+		return nil, fmt.Errorf("Cloudflare D1 batch returned no results")
 	}
 	for index, result := range results {
 		if !result.Success {
-			return fmt.Errorf("Cloudflare D1 batch statement %d failed", index+1)
+			return nil, fmt.Errorf("Cloudflare D1 batch statement %d failed", index+1)
 		}
 	}
-	return nil
+	return results, nil
 }
 
 func (client *Client) databaseID(ctx context.Context) (string, error) {

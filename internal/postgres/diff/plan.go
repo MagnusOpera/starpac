@@ -65,7 +65,6 @@ func BuildPlan(project *projectxml.Project, desired, actual *model.SchemaModel, 
 	)
 
 	diffTables(project, desired.Tables, actual.Tables, &ops, options)
-	refreshDependentForeignKeys(project, desired.Tables, actual.Tables, &ops)
 
 	diffByName(
 		project,
@@ -267,6 +266,8 @@ func diffTables(project *projectxml.Project, desired, actual []model.TableDef, o
 		actualMap[model.QualifiedName(item.Schema, item.Name)] = item
 	}
 
+	affected := map[string]bool{}
+	children := map[string]constraintPair{}
 	for name, desiredItem := range desiredMap {
 		actualItem, exists := actualMap[name]
 		if !exists {
@@ -274,18 +275,31 @@ func diffTables(project *projectxml.Project, desired, actual []model.TableDef, o
 			*ops = append(*ops, requirePermission(create, project, permissionCreate))
 			continue
 		}
-		if tableEqual(desiredItem, actualItem) {
+		if desiredItem.SQL == actualItem.SQL {
 			continue
 		}
-		if alterOps, ok := alterTableOps(desiredItem, actualItem); ok {
-			for index := range alterOps {
-				alterOps[index] = requirePermission(alterOps[index], project, permissionAlter)
-				if alterOps[index].Risk == "destructive" && !(project.Target.Plan.AllowDrop || options.AllowDrop) {
-					alterOps[index] = blockOperation(alterOps[index], "requires --allow-drop because a column would be removed")
-				}
+		desiredShape, desiredOK := parseCreateTableShape(desiredItem.SQL, desiredItem.Schema)
+		actualShape, actualOK := parseCreateTableShape(actualItem.SQL, actualItem.Schema)
+		if desiredOK && actualOK {
+			if len(actualShape.Constraints) != 0 {
+				children[name] = constraintPair{desiredShape.Constraints, actualShape.Constraints}
 			}
-			*ops = append(*ops, alterOps...)
-			continue
+			if tableNeedsForeignKeyRefresh(desiredShape, actualShape) {
+				affected[name] = true
+			}
+			if tableShapeEqual(desiredShape, actualShape) {
+				continue
+			}
+			if alterOps, ok := alterTableOps(desiredItem, desiredShape, actualShape); ok {
+				for index := range alterOps {
+					alterOps[index] = requirePermission(alterOps[index], project, permissionAlter)
+					if alterOps[index].Risk == "destructive" && !(project.Target.Plan.AllowDrop || options.AllowDrop) {
+						alterOps[index] = blockOperation(alterOps[index], "requires --allow-drop because a column would be removed")
+					}
+				}
+				*ops = append(*ops, alterOps...)
+				continue
+			}
 		}
 		create := op("create-table", "table", name, "safe", ensureSemicolon(desiredItem.SQL))
 		drop := op("drop-table", "table", name, "destructive", fmt.Sprintf("DROP TABLE %s CASCADE;", quoteQName(actualItem.Schema, actualItem.Name)))
@@ -305,26 +319,14 @@ func diffTables(project *projectxml.Project, desired, actual []model.TableDef, o
 		drop.SQL = "-- " + drop.SQL
 		*ops = append(*ops, drop)
 	}
+	refreshDependentForeignKeys(project, desiredMap, actualMap, affected, children, ops)
 }
 
-func refreshDependentForeignKeys(project *projectxml.Project, desiredTables, actualTables []model.TableDef, operations *[]Operation) {
-	desiredByName := make(map[string]model.TableDef, len(desiredTables))
-	actualByName := make(map[string]model.TableDef, len(actualTables))
-	for _, table := range desiredTables {
-		desiredByName[model.QualifiedName(table.Schema, table.Name)] = table
-	}
-	for _, table := range actualTables {
-		actualByName[model.QualifiedName(table.Schema, table.Name)] = table
-	}
+type constraintPair struct {
+	desired, actual []tableConstraintShape
+}
 
-	affected := map[string]bool{}
-	for name, desiredTable := range desiredByName {
-		actualTable, exists := actualByName[name]
-		if !exists || !tableNeedsForeignKeyRefresh(desiredTable, actualTable) {
-			continue
-		}
-		affected[name] = true
-	}
+func refreshDependentForeignKeys(project *projectxml.Project, desiredByName, actualByName map[string]model.TableDef, affected map[string]bool, children map[string]constraintPair, operations *[]Operation) {
 	if len(affected) == 0 {
 		return
 	}
@@ -338,16 +340,20 @@ func refreshDependentForeignKeys(project *projectxml.Project, desiredTables, act
 		if !exists {
 			continue
 		}
-		actualShape, actualOK := parseCreateTableShape(actualTable.SQL, actualTable.Schema)
-		desiredShape, desiredOK := parseCreateTableShape(desiredTable.SQL, desiredTable.Schema)
-		if !actualOK || !desiredOK {
-			continue
+		constraints := children[childName]
+		// Identical tables skipped parsing above but may reference a changed key.
+		if desiredTable.SQL == actualTable.SQL {
+			shape, ok := parseCreateTableShape(actualTable.SQL, actualTable.Schema)
+			if !ok {
+				continue
+			}
+			constraints = constraintPair{shape.Constraints, shape.Constraints}
 		}
-		for _, actualConstraint := range actualShape.Constraints {
+		for _, actualConstraint := range constraints.actual {
 			if actualConstraint.Kind != "foreign-key" || !affected[actualConstraint.ReferenceTable] || actualConstraint.Name == "" {
 				continue
 			}
-			desiredConstraint, found := equivalentDesiredConstraint(actualConstraint, desiredShape.Constraints)
+			desiredConstraint, found := equivalentDesiredConstraint(actualConstraint, constraints.desired)
 			if !found {
 				continue
 			}
@@ -391,12 +397,7 @@ func refreshDependentForeignKeys(project *projectxml.Project, desiredTables, act
 	}
 }
 
-func tableNeedsForeignKeyRefresh(desiredTable, actualTable model.TableDef) bool {
-	desired, desiredOK := parseCreateTableShape(desiredTable.SQL, desiredTable.Schema)
-	actual, actualOK := parseCreateTableShape(actualTable.SQL, actualTable.Schema)
-	if !desiredOK || !actualOK {
-		return false
-	}
+func tableNeedsForeignKeyRefresh(desired, actual tableShape) bool {
 	if !primaryKeyEqual(desired, actual) || !constraintsOfKindEqual(desired.Constraints, actual.Constraints, "unique") {
 		return true
 	}
@@ -704,27 +705,7 @@ type tableConstraintShape struct {
 	ReferenceTable string
 }
 
-func tableEqual(a, b model.TableDef) bool {
-	desired, ok := parseCreateTableShape(a.SQL, a.Schema)
-	if !ok {
-		return a.SQL == b.SQL
-	}
-	actual, ok := parseCreateTableShape(b.SQL, b.Schema)
-	if !ok {
-		return a.SQL == b.SQL
-	}
-	return tableShapeEqual(desired, actual)
-}
-
-func alterTableOps(desiredItem, actualItem model.TableDef) ([]Operation, bool) {
-	desired, ok := parseCreateTableShape(desiredItem.SQL, desiredItem.Schema)
-	if !ok {
-		return nil, false
-	}
-	actual, ok := parseCreateTableShape(actualItem.SQL, actualItem.Schema)
-	if !ok {
-		return nil, false
-	}
+func alterTableOps(desiredItem model.TableDef, desired, actual tableShape) ([]Operation, bool) {
 	tableKey := model.QualifiedName(desiredItem.Schema, desiredItem.Name)
 	tableSQL := quoteQName(desiredItem.Schema, desiredItem.Name)
 	desiredColumns := make(map[string]tableColumnShape, len(desired.Columns))
